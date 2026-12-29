@@ -1,0 +1,355 @@
+\documentclass[aspectratio=169,10pt]{beamer}
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{url}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+
+% ---------- minimal custom style ----------
+\definecolor{accent}{HTML}{257DE0}
+\definecolor{accentdark}{HTML}{0E3D7E}
+\definecolor{warn}{HTML}{F47230}
+\definecolor{ink}{HTML}{191919}
+\definecolor{muted}{HTML}{666666}
+\definecolor{boxbg}{HTML}{EEF5FD}
+
+\usetheme{default}
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=ink}
+\setbeamercolor{frametitle}{fg=accentdark}
+\setbeamerfont{frametitle}{size=\Large,series=\bfseries}
+\setbeamercolor{structure}{fg=accent}
+\setbeamertemplate{itemize items}{\color{accent}\small$\blacktriangleright$}
+\setbeamertemplate{itemize subitem}{\color{muted}\scriptsize$\bullet$}
+\setbeamertemplate{frametitle}{%
+  \vspace*{0.35cm}\insertframetitle\par\vspace{-0.15cm}
+  {\color{accent}\rule{\textwidth}{1.2pt}}}
+\setbeamertemplate{footline}{%
+  \hfill{\color{muted}\scriptsize Multimodal Resume Shortlisting \quad \insertframenumber/\inserttotalframenumber}\hspace*{0.4cm}\vspace*{0.25cm}}
+
+\newcommand{\takeaway}[1]{%
+  \vfill
+  \begin{tikzpicture}
+    \node[fill=boxbg, draw=accent, line width=0.6pt, rounded corners=2pt,
+          text width=\dimexpr\textwidth-22pt\relax, inner sep=6pt, align=left]
+          {\small\textbf{\color{accentdark}Takeaway:} #1};
+  \end{tikzpicture}}
+
+\newcommand{\bignum}[3][0.23\textwidth]{%
+  \begin{minipage}[t]{#1}\centering
+    {\Huge\bfseries\color{accentdark}#2}\\[2pt]{\scriptsize\color{muted}#3}
+  \end{minipage}}
+
+\newcommand{\codeurl}{\url{https://github.com/adithi-y/resume-parsing}}
+\title{Multimodal Resume Shortlisting:\\A Leakage-Free Evaluation}
+\author{Adithi Yellai}
+\institute{Indian Institute of Technology Hyderabad}
+\date{}
+
+\begin{document}
+
+% ---------------------------------------------------------------- 1
+\begin{frame}[plain]
+  \vspace{1.2cm}
+  {\color{accentdark}\huge\bfseries Multimodal Resume Shortlisting:\\[4pt] A Leakage-Free Evaluation\par}
+  \vspace{0.3cm}{\color{accent}\rule{0.6\textwidth}{1.5pt}}\par
+  \vspace{0.4cm}
+  {\large Adithi Yellai}\\[2pt]
+  {\color{muted}Indian Institute of Technology Hyderabad}
+  \vspace{0.9cm}
+
+  \begin{minipage}{0.85\textwidth}\small
+  We built a pipeline that predicts whether a resume should be shortlisted for a job, using both the resume text and features parsed from it. Auditing our first experiment showed that its 75\% accuracy came from duplicate data leaking into the test set. This deck shows the leakage-free results and what we learned.
+  \end{minipage}\par\vspace{0.5cm}
+  {\scriptsize\color{muted}\textbf{Code, figures and all per-fold results:} \codeurl\\
+  \textbf{Dataset:} Kaggle Resume Dataset, \url{https://www.kaggle.com/datasets/gauravduttakiit/resume-dataset}}
+\end{frame}
+
+% ---------------------------------------------------------------- 2
+\begin{frame}{1. Motivation}
+  \begin{columns}[T]
+    \begin{column}{0.56\textwidth}
+      \begin{itemize}\setlength\itemsep{6pt}
+        \item A single job post can attract \textbf{hundreds of resumes}; the first screening pass is slow and repetitive.
+        \item Automating that first pass would save recruiter time and make screening \textbf{more consistent}.
+        \item But resumes are \textbf{unstructured}: experience, degrees and skills are buried in free text with no common format.
+        \item And public resume data is \textbf{small and messy}, so a model can look good for the wrong reasons.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.41\textwidth}
+      \begin{tikzpicture}
+        \node[fill=gray!5, draw=muted, rounded corners=2pt, text width=52mm, inner sep=6pt, align=left, font=\scriptsize] {%
+          {\small\color{accentdark}\textbf{Prior work}}\\[3pt]
+          $\blacktriangleright$ \textbf{Roy et al.\ 2020}: TF-IDF + classifiers (linear SVM best) to categorise resumes, then rank them by similarity to the JD [1].\\[3pt]
+          $\blacktriangleright$ \textbf{Person--job fit networks} (PJFNN, APJFNN, 2018): CNN / attention models trained on \emph{real} hiring decisions from large private datasets [2,3].\\[3pt]
+          $\blacktriangleright$ \textbf{Data leakage}, e.g.\ duplicates shared by train and test, is a leading cause of irreproducible ML results [4].\\[3pt]
+          {\color{accentdark}\textbf{Gap:}} public resume data has no hiring labels and is small, so we use synthetic labels and focus on evaluating honestly.};
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+  \takeaway{Shortlisting is a useful NLP task, but with small datasets it is easy to fool yourself, so the evaluation has to be as careful as the model.}
+\end{frame}
+
+% ---------------------------------------------------------------- 3
+\begin{frame}{2. Problem Statement}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \textbf{Task.} Given a resume and a fixed job description (JD), predict \textbf{shortlisted (1)} or \textbf{not (0)}.\par\medskip
+      \textbf{Ground truth.} The dataset has no recruiter decisions, so labels are \emph{synthetic}: the top 30\% of resumes by TF-IDF cosine similarity to the JD are labelled shortlisted.\par\medskip
+      \textbf{Inputs: two views of each resume.}
+      \begin{itemize}
+        \item \emph{Text}: TF-IDF vector reduced with PCA.
+        \item \emph{Tabular}: years of experience, degree level, weighted skill count (rule-based parser).
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \begin{tikzpicture}
+        \node[draw=muted, rounded corners=2pt, fill=gray!5, text width=56mm, inner sep=6pt, font=\scriptsize\ttfamily, align=left] {%
+          \textbf{Job description used}\\[3pt]
+          We're hiring a Machine Learning Engineer with:\\
+          - 3+ years experience in Python and ML\\
+          - Master's or PhD in Computer Science\\
+          - Expertise in deep learning frameworks\\
+          - Strong NLP and data analysis skills\\
+          - some soft skills like communication};
+      \end{tikzpicture}\par\medskip
+      \textbf{Questions}
+      \begin{enumerate}\small
+        \item Does fusing text and tabular features beat single-view models?
+        \item Do our reported numbers hold up under a leakage-free protocol?
+      \end{enumerate}
+    \end{column}
+  \end{columns}
+  \takeaway{Binary classification of resumes against one JD, using a text view and a structured view, evaluated honestly.}
+\end{frame}
+
+% ---------------------------------------------------------------- 4
+\begin{frame}{3. Dataset: Kaggle Resume Dataset}
+  \begin{columns}[T]
+    \begin{column}{0.47\textwidth}
+      \centering
+      \vspace*{-4mm}\includegraphics[height=0.69\textheight]{figures/dataset_duplicates.pdf}
+    \end{column}
+    \begin{column}{0.50\textwidth}
+      \vspace{2mm}
+      \bignum{962}{rows in the CSV}\hfill
+      \bignum{25}{job categories}\hfill
+      \bignum{166}{unique resumes}\par\bigskip
+      \small
+      \begin{itemize}\setlength\itemsep{3pt}
+        \item \textbf{82.7\% of rows are exact duplicates}; one resume appears 18 times.
+        \item After de-duplication: only \textbf{3--13 resumes per category}.
+        \item Median resume length after cleaning: 250 tokens.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \takeaway{The dataset is far smaller than it looks (166 resumes, not 962). Splitting with duplicates still in puts test resumes into training.}
+\end{frame}
+
+% ---------------------------------------------------------------- 5
+\begin{frame}{3. Dataset: Synthetic Labels}
+  \begin{columns}[T]
+    \begin{column}{0.53\textwidth}
+      \centering
+      \includegraphics[width=\textwidth]{figures/similarity_hist.pdf}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \begin{itemize}\setlength\itemsep{5pt}
+        \item The JD is cleaned like a resume; TF-IDF is fitted on all resumes + JD.
+        \item Cut-off = 70th percentile of similarity (0.046): \textbf{50 shortlisted, 116 not} (30\% positive).
+        \item Positives concentrate in technical roles: Data Science 10/10, Python Developer 5/6, Hadoop 5/7.
+        \item Similarities are low and skewed, so many positives are only weakly related to the JD.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \takeaway{Labels measure word overlap with one JD, not recruiter judgement. Models that use TF-IDF have a built-in advantage.}
+\end{frame}
+
+% ---------------------------------------------------------------- 6
+\begin{frame}{4. Methodology: Pipeline and Features}
+  \centering
+  \vspace*{-1mm}\resizebox{0.92\textwidth}{!}{\input{figures/pipeline.tex}}\par\smallskip
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}\small
+      \textbf{Text cleaning}
+      \begin{itemize}
+        \item Regex removes URLs, e-mails, punctuation, non-ASCII.
+        \item spaCy lemmatisation and stop-word removal.
+        \item Fixed 2 bugs: \texttt{cc} was deleted inside words (``accounting''), and skills used substring matching (``java'' in ``javascript'').
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}\small
+      \textbf{Features}
+      \begin{itemize}
+        \item \emph{Tabular}: experience (``N years''), degree level (0--3), skill score = hard skills + 0.2 $\times$ soft skills.
+        \item \emph{Text}: TF-IDF $\rightarrow$ PCA keeping 95\% variance ($\approx$94 dims), fitted on training folds only.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- 7
+\begin{frame}{4. Methodology: Models and Evaluation Protocol}
+  \begin{columns}[T]
+    \begin{column}{0.43\textwidth}\footnotesize
+      \textbf{Five models}
+      \begin{itemize}\setlength\itemsep{1pt}
+        \item \textbf{LR (tabular)}, \textbf{XGBoost (tabular)}: the 3 parsed features only.
+        \item \textbf{LR (TF-IDF)}: logistic regression on the full TF-IDF vector.
+        \item \textbf{Attention model (original)}: PCA text vector treated as a sequence; tabular features fused through a custom attention layer; focal loss.
+        \item \textbf{Late-fusion MLP (revised)}: non-linear text and tabular branches, concatenated.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.54\textwidth}\scriptsize
+      {\small\textbf{Protocol: original vs.\ fixed}}\par\smallskip
+      \renewcommand{\arraystretch}{1.05}
+      \begin{tabular}{@{}>{\raggedright}p{0.47\linewidth}>{\raggedright\arraybackslash}p{0.47\linewidth}@{}}
+        \toprule
+        {\color{warn}\textbf{Original}} & {\color{accent}\textbf{Fixed}} \\
+        \midrule
+        Oversample to 2,100 rows, \emph{then} split & De-duplicate, then split \\
+        TF-IDF/PCA fit on all data & Fit on training fold only \\
+        One random 70/30 split & 5-fold stratified CV $\times$ 3 repeats \\
+        Threshold tuned on \emph{test} set & Threshold tuned on validation split \\
+        Early stopping never fired & Early stopping on val.\ AUC \\
+        Baselines: no metrics & Same 5 metrics for all models \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+  \end{columns}
+  \takeaway{Same pipeline and models; only the evaluation changed, so any drop in scores comes from removing leakage.}
+\end{frame}
+
+% ---------------------------------------------------------------- 8
+\begin{frame}{5. Results: Leakage-Free Comparison}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \centering
+      \includegraphics[width=\textwidth]{figures/model_comparison.pdf}
+      {\scriptsize\color{muted} Mean $\pm$ std over 15 CV folds}
+    \end{column}
+    \begin{column}{0.50\textwidth}
+      \scriptsize
+      \setlength{\tabcolsep}{3pt}
+      \begin{tabular}{@{}lccccc@{}}
+        \toprule
+        Model & Acc. & Prec. & Rec. & F1 & AUC \\
+        \midrule
+        LR (tabular)      & 0.56 & 0.42 & 0.57 & 0.43 & 0.64 \\
+        XGBoost (tab.)    & 0.51 & 0.35 & 0.66 & 0.44 & 0.60 \\
+        \textbf{LR (TF-IDF)} & \textbf{0.75} & \textbf{0.61} & \textbf{0.71} & \textbf{0.64} & \textbf{0.80} \\
+        Attention (orig.) & 0.54 & 0.40 & 0.61 & 0.42 & 0.63 \\
+        Late-fusion MLP   & 0.70 & 0.55 & 0.58 & 0.53 & 0.73 \\
+        \bottomrule
+      \end{tabular}\par\medskip
+      \small
+      \begin{itemize}\setlength\itemsep{3pt}
+        \item Simple \textbf{TF-IDF logistic regression wins} on every metric.
+        \item The original attention model is \textbf{no better than tabular-only} models.
+        \item The revised late-fusion MLP gains +0.11 F1 over it.
+        \item Large spread: each test fold has only $\approx$10 positives.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \takeaway{On 166 resumes, fusing modalities did not beat a well-regularised linear text model.}
+\end{frame}
+
+% ---------------------------------------------------------------- 9
+\begin{frame}{5. Results: How Much Did Leakage Inflate the Scores?}
+  \begin{columns}[T]
+    \begin{column}{0.55\textwidth}
+      \centering
+      \includegraphics[width=\textwidth]{figures/leaky_vs_clean.pdf}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      {\Huge\bfseries\color{accentdark}99.9\%}\\[1pt]
+      {\scriptsize\color{muted}of test rows had an identical copy in the training set under the original protocol}\par\medskip
+      \small
+      \begin{itemize}\setlength\itemsep{3pt}
+        \item Our replication of the original protocol gives the same F1 it reported (0.61).
+        \item Under leakage, TF-IDF LR reaches F1 1.00 by \textbf{recognising memorised resumes}.
+        \item Removing leakage: $-0.19$ F1 (attention), $-0.36$ F1 (LR).
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \takeaway{The originally reported 74.7\% accuracy / 0.61 F1 measured memorisation of duplicates, not generalisation to new resumes.}
+\end{frame}
+
+% ---------------------------------------------------------------- 10
+\begin{frame}{5. Results: Why the Attention Model Fails}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}\small
+      \textbf{1. Attention has only one key.} The tabular vector $\mathbf{v}$ is the only key/value, so every weight is $s_j/s_j = 1$ and the layer just \emph{copies} $\mathbf{v}$ to every position.\par\medskip
+      \textbf{2. Text branch is linear, then averaged.}
+      \[\tfrac{1}{L}\textstyle\sum_j (x_j\mathbf{w}+\mathbf{b}) = \bar{x}\,\mathbf{w}+\mathbf{b}\]
+      so only the \emph{mean} of the 94 PCA values reaches the classifier.\par\medskip
+      \textbf{Verified:} shuffling the PCA components of every test resume changes predictions by at most $6\times10^{-8}$.
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      \centering
+      \includegraphics[width=\textwidth]{figures/confusion_matrices.pdf}\par
+      {\scriptsize\color{muted}Each resume tested once (first CV repeat). The attention model flags 70 of 116 negatives as shortlisted.}
+    \end{column}
+  \end{columns}
+  \takeaway{The original model was effectively a tabular classifier plus one text number, which is why it matched the tabular baselines.}
+\end{frame}
+
+% ---------------------------------------------------------------- 11
+\begin{frame}{6. Discussion and Learnings}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}\small
+      \begin{itemize}\setlength\itemsep{5pt}
+        \item \textbf{Check the data before the model.} 82.7\% duplicates made every earlier number meaningless. De-duplicate \emph{before} splitting or oversampling.
+        \item \textbf{Fit every transform inside the fold}, and tune thresholds on validation data, never on the test set.
+        \item \textbf{Always run simple baselines.} Comparing against them is what exposed the problem.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.48\textwidth}\small
+      \begin{itemize}\setlength\itemsep{3pt}
+        \item \textbf{Sanity-check custom layers.} The broken attention trained without errors; a permutation test caught it.
+        \item \textbf{Labels shape the winner.} TF-IDF labels favour TF-IDF models: the task is partly circular.
+        \item \textbf{Parsed features are weak} (AUC $\approx$0.6): calendar years get read as experience (max 2003).
+        \item \textbf{Ethics}: synthetic labels $\neq$ hiring quality; real use needs human oversight and fairness audits.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \takeaway{The evaluation protocol mattered more than the architecture: the biggest change came from fixing how we measured.}
+\end{frame}
+
+% ---------------------------------------------------------------- 12
+\begin{frame}{7. Future Work and Conclusion}
+  \begin{columns}[T]
+    \begin{column}{0.55\textwidth}\small
+      \textbf{Future work}
+      \begin{itemize}\setlength\itemsep{1pt}
+        \item \textbf{Real labels}: recruiter decisions, or several JDs per resume, to break the label/feature circularity.
+        \item \textbf{Better text embeddings}: Sentence-BERT (already prototyped in the notebook).
+        \item \textbf{Stronger parser}: named-entity recognition for dates, degrees and skills; sanity bounds on experience.
+        \item \textbf{Real cross-attention}: resume tokens attend to JD requirements, so there is more than one key.
+        \item \textbf{Ranking + fairness}: rank candidates per JD instead of thresholding; audit outcomes across groups.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.41\textwidth}
+      \begin{tikzpicture}
+        \node[fill=boxbg, draw=accent, rounded corners=2pt, text width=51mm, inner sep=7pt, align=left, font=\small] {%
+          {\color{accentdark}\textbf{Conclusion}}\\[4pt]
+          $\blacktriangleright$ Built an end-to-end text + tabular shortlisting pipeline.\\[3pt]
+          $\blacktriangleright$ Found that 0.61 F1 came from duplicate leakage (99.9\% test overlap).\\[3pt]
+          $\blacktriangleright$ Leakage-free: TF-IDF LR is best (F1 0.64, AUC 0.80); the revised fusion model beats the original (0.53 vs.\ 0.42 F1).};
+      \end{tikzpicture}\par\medskip
+      {\tiny\color{muted}\textbf{Code \& all results:}\\ \codeurl}
+    \end{column}
+  \end{columns}
+  \vfill
+  {\tiny\color{muted}
+  [1] P.\,K.~Roy, S.\,S.~Chowdhary, R.~Bhatia, ``A machine learning approach for automation of resume recommendation system,'' \emph{Procedia Comput.\ Sci.}, 2020.\quad
+  [2] C.~Zhu et al., ``Person-job fit: Adapting the right talent for the right job with joint representation learning,'' \emph{ACM TMIS}, 2018.\quad
+  [3] C.~Qin et al., ``Enhancing person-job fit for talent recruitment: An ability-aware neural network approach,'' \emph{SIGIR}, 2018.\quad
+  [4] S.~Kapoor, A.~Narayanan, ``Leakage and the reproducibility crisis in machine-learning-based science,'' \emph{Patterns}, 2023.\par}
+\end{frame}
+
+\end{document}

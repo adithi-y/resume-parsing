@@ -1,0 +1,233 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{url}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,calc}
+
+\newcommand{\pmstd}[2]{#1\,{\scriptsize$\pm$#2}}
+% Public repository with code, figures and per-fold results (update if the repo name changes)
+\newcommand{\codeurl}{\url{https://github.com/adithi-y/resume-parsing}}
+
+\begin{document}
+
+\title{Multimodal Resume Shortlisting:\\
+A Leakage-Free Evaluation}
+
+\author{\IEEEauthorblockN{Adithi Yellai}
+\IEEEauthorblockA{Indian Institute of Technology Hyderabad\\
+Telangana, India}}
+
+\maketitle
+
+\begin{abstract}
+Recruiters often receive far more resumes than they can read, which motivates automatic shortlisting. We build a pipeline that cleans resume text, extracts tabular features (years of experience, degree level and a weighted skill count), assigns synthetic ``shortlisted'' labels by TF-IDF similarity to a job description, and trains a multimodal neural network that combines a TF-IDF/PCA text representation with the tabular features. An initial version of the project reported 74.7\% accuracy and an F1 score of 0.61. Auditing that experiment, we found that the public dataset contains only 166 unique resumes among its 962 rows, and that oversampling before the train/test split put a copy of 99.9\% of the test resumes into the training set. Under a leakage-free protocol (de-duplication followed by repeated stratified 5-fold cross-validation), the original attention-based model reaches an F1 of only $0.42\pm0.11$, no better than tabular-only baselines. A plain logistic regression on TF-IDF features is the strongest model ($\text{F1}=0.64\pm0.08$, ROC-AUC $=0.80\pm0.06$). We show that the custom attention layer reduces to copying the tabular embedding and that the text branch can only see the mean of its inputs; a revised late-fusion network recovers part of the gap ($\text{F1}=0.53$, ROC-AUC $=0.73$). The main lesson is that, on small and duplicated datasets, the evaluation protocol matters more than the architecture.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Resume screening, natural language processing, multimodal learning, data leakage, TF-IDF, cross-validation.
+\end{IEEEkeywords}
+
+\section{Introduction}
+
+\subsection{Motivation}
+A single job opening can attract hundreds of applications, and the first screening pass is repetitive work: reading each resume and judging whether it matches the role. Automating this first pass could save recruiters a great deal of time and make screening more consistent. Resumes, however, are unstructured documents. Useful signals such as years of experience, education level and skills are buried in free text with very different formats. A shortlisting system therefore has to (i) turn the text into features a model can use and (ii) decide how relevant each candidate is to a given job description (JD).
+
+\subsection{Problem Statement}
+Given a resume (free text) and a fixed JD, predict whether the candidate should be \emph{shortlisted} (binary classification). Because the public dataset has no recruiter decisions, the ground truth is synthetic: a resume is labelled positive if its TF-IDF cosine similarity to the JD is in the top 30\% of the corpus. The model sees two views of each resume: a dense text representation and three structured features extracted by a rule-based parser.
+
+\subsection{Specific Goals}
+\begin{enumerate}
+\item[\textbf{G1}] Build an end-to-end pipeline that turns raw resume text into a text representation and structured features.
+\item[\textbf{G2}] Test whether fusing the text and tabular views outperforms single-view models.
+\item[\textbf{G3}] Measure performance with a protocol free of train/test leakage, and quantify how much leakage changes the conclusions.
+\end{enumerate}
+
+\subsection{Contributions}
+\begin{itemize}
+\item An end-to-end pipeline for resume cleaning, rule-based feature extraction, synthetic labelling and multimodal classification (Fig.~\ref{fig:pipeline}).
+\item An audit of the initial experiment showing that its reported scores were inflated by duplicate resumes leaking across the train/test split, and a leakage-free re-evaluation of five models with repeated stratified cross-validation.
+\item An analysis showing that the original attention layer is degenerate, together with a revised late-fusion network.
+\end{itemize}
+
+\begin{figure*}[t]
+\centering
+\resizebox{0.95\textwidth}{!}{\input{figures/pipeline.tex}}
+\caption{Pipeline. Exact duplicates are removed first; text cleaning feeds both the tabular parser and the TF-IDF representation; labels come from similarity to the job description; all models are evaluated with repeated stratified 5-fold cross-validation.}
+\label{fig:pipeline}
+\end{figure*}
+
+\section{Related Work}
+\textbf{Resume screening and person--job fit.} Otani et al.~\cite{otani2025hrsurvey} survey NLP for human resources, including resume parsing, job matching and the fairness concerns they raise. Roy et al.~\cite{roy2020resume} classify resumes into job categories with TF-IDF features and standard classifiers (a linear SVM worked best) and then rank resumes within a category by similarity to a job description, which is the closest design to ours. Person--job fit models learn the match directly from historical hiring outcomes: PJFNN~\cite{zhu2018pjfnn} learns joint CNN representations of resumes and job postings, and APJFNN~\cite{qin2018apjfnn} adds hierarchical attention over the abilities a job requires. Both rely on large proprietary datasets of real application decisions. Without such labels, we derive synthetic ones from JD similarity, so our emphasis is on what can and cannot be concluded from a small public dataset.
+
+\textbf{Methods used in this work.} Classical text retrieval represents documents as TF-IDF vectors and ranks them by cosine similarity to a query~\cite{salton1988tfidf}; matching resumes to a JD is a direct application of this idea, and it is also how our labels are generated. Gradient-boosted trees such as XGBoost~\cite{chen2016xgboost} and logistic regression~\cite{pedregosa2011sklearn} are strong baselines for small tabular problems. Attention mechanisms~\cite{vaswani2017attention} are a common way to fuse modalities, and focal loss~\cite{lin2017focal} is used to emphasise hard or minority-class examples. Data leakage, where information about the test set reaches the model during training, is a well-documented cause of over-optimistic results~\cite{kaufman2012leakage}. Kapoor and Narayanan~\cite{kapoor2023leakage} list duplicates across train and test sets and pre-processing on the full dataset among its most common forms. Oversampling methods such as SMOTE~\cite{chawla2002smote} must therefore be applied only to training data. Finally, automated hiring carries well-known fairness risks~\cite{raghavan2020hiring}, which we return to in Section~\ref{sec:discussion}.
+
+\section{Dataset}
+We use the public Kaggle \emph{Resume Dataset}~\cite{kaggle_resume} (\texttt{UpdatedResumeDataSet.csv}), which contains 962 resumes, each tagged with one of 25 job categories (e.g., Java Developer, Data Science, HR, Civil Engineer).
+
+\textbf{Duplicates.} Only 166 of the 962 rows are unique: 82.7\% of rows are exact copies of another row (Fig.~\ref{fig:dataset}). After de-duplication each category has between 3 and 13 resumes (mean 6.6). The median cleaned resume has 250 tokens (range 16--1551). All experiments in Sections~\ref{sec:method}--\ref{sec:results} use the 166 unique resumes.
+
+\textbf{Labels.} With the JD in Section~\ref{sec:labels}, 50 resumes (30.1\%) are labelled shortlisted and 116 are not. The similarity distribution is heavily skewed (Fig.~\ref{fig:sim}): the cut-off at the 70th percentile is a cosine similarity of only 0.046, so most positives are only weakly similar to the JD. Positives concentrate in technical roles: all 10 Data Science resumes are positive, as are 5 of 6 Python Developer and 5 of 7 Hadoop resumes.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/dataset_duplicates.pdf}
+\caption{Resumes per category: all CSV rows versus unique resumes. 796 of the 962 rows are duplicates.}
+\label{fig:dataset}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/similarity_hist.pdf}
+\caption{TF-IDF cosine similarity of each unique resume to the job description. Resumes to the right of the 70th percentile (0.046) are labelled shortlisted.}
+\label{fig:sim}
+\end{figure}
+
+\section{Methodology}
+\label{sec:method}
+
+\subsection{Text Cleaning}
+Each resume is cleaned with regular expressions (removing URLs, e-mail addresses, handles, hashtags, punctuation and non-ASCII characters), lower-cased, and lemmatised with spaCy~\cite{honnibal2020spacy}, dropping stop words. Two bugs from the initial version are fixed: the pattern \texttt{RT|cc} deleted the letters ``cc'' inside words (``accounting'' became ``a ounting''), so it now matches whole words only; and skill matching used substrings (``java'' matched ``javascript'', ``git'' matched ``digital''), so it now matches whole words.
+
+\subsection{Tabular Features (Rule-Based Parser)}
+Three structured features are extracted from the cleaned text:
+\begin{itemize}
+\item \textbf{Experience}: the first number followed by ``year''.
+\item \textbf{Degree level}: 3 for PhD/doctorate, 2 for master's, 1 for bachelor's, 0 otherwise.
+\item \textbf{Skill score}: number of matched hard skills from a list of 25 (e.g., Python, SQL, TensorFlow) plus $0.2\times$ the number of matched soft skills from a list of 13.
+\end{itemize}
+
+\subsection{Synthetic Labels}
+\label{sec:labels}
+The JD asks for a Machine Learning Engineer with 3+ years of Python/ML experience, a master's or PhD, deep-learning frameworks, NLP and data-analysis skills, and communication skills. The JD is cleaned like a resume; a TF-IDF model is fitted on all resumes plus the JD, and resume $i$ is labelled shortlisted if $\cos(\mathbf{t}_i,\mathbf{t}_{\text{JD}})$ is at or above the 70th percentile.
+
+\subsection{Text Representation}
+Inside each training fold, a TF-IDF vectoriser is fitted on the training resumes, and PCA keeping 95\% of the variance reduces the vectors to 93--94 dimensions. The fitted transforms are then applied to validation and test resumes.
+
+\subsection{Models}
+\begin{enumerate}
+\item \textbf{LR (tabular)}: logistic regression on the three standardised tabular features, with balanced class weights.
+\item \textbf{XGBoost (tabular)}~\cite{chen2016xgboost}: 200 trees, depth 3, learning rate 0.1, positive-class weight equal to the class ratio.
+\item \textbf{LR (TF-IDF)}: logistic regression on the full sparse TF-IDF vector; the regularisation strength $C\in\{0.1,1,10,100\}$ is chosen by validation ROC-AUC.
+\item \textbf{Attention model (original)}: the initial multimodal design. Each of the $L$ PCA components $x_j$ is treated as a sequence element and projected linearly, $\mathbf{h}_j = x_j\mathbf{w}+\mathbf{b}\in\mathbb{R}^{64}$. The tabular vector is projected to $\mathbf{v}\in\mathbb{R}^{64}$ and used as the single key/value of a custom attention layer. Its output is concatenated with $\mathbf{h}_j$, average-pooled over $j$, and passed through a 32-unit ReLU layer and a sigmoid output. It is trained with class-balanced focal loss ($\alpha=0.2$, $\gamma=3$)~\cite{lin2017focal}.
+\item \textbf{Late-fusion MLP (revised)}: the standardised PCA vector passes through Dense(64, ReLU)--Dropout(0.3)--Dense(32, ReLU); the tabular features pass through Dense(16, ReLU); the two are concatenated and followed by Dense(16, ReLU)--Dropout(0.3)--sigmoid, trained with binary cross-entropy.
+\end{enumerate}
+Both neural models are implemented in TensorFlow/Keras~\cite{abadi2016tensorflow} and trained with Adam (batch size 16, up to 100 epochs) and class weights $\{0{:}1, 1{:}3\}$. Early stopping monitors validation ROC-AUC (patience 15) and restores the best weights.
+
+\subsection{Evaluation Protocol}
+We use 5-fold stratified cross-validation repeated 3 times (15 test folds of 33--34 resumes, each containing about 10 positives). In each fold, 20\% of the training part is held out as a validation set, which is used for early stopping, for selecting $C$, and for choosing each model's decision threshold (the one that maximises validation F1). The test fold is used only once, for the final metrics. We report the mean and standard deviation over the 15 folds of accuracy, precision, recall, F1 and the threshold-free ROC-AUC. All random seeds are fixed.
+
+\textbf{Differences from the initial protocol.} The initial experiment (i) oversampled every category to 84 rows (2{,}100 in total) \emph{before} splitting, (ii) fitted TF-IDF and PCA on all data, (iii) used a single random 70/30 split, (iv) chose the decision threshold on the \emph{test} set, and (v) configured early stopping on a validation metric that did not exist, so it never fired. To measure the effect of these choices, we also re-run that protocol exactly, with 5 seeds (Section~\ref{sec:leak}).
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Leakage-Free Comparison}
+Table~\ref{tab:cv} and Fig.~\ref{fig:cmp} summarise the cross-validated results. The TF-IDF logistic regression is the best model on every threshold-dependent metric and on ROC-AUC (F1 $0.64$, AUC $0.80$). The original attention model (F1 $0.42$, AUC $0.63$) performs at the level of the tabular-only baselines (F1 $0.43$--$0.44$, AUC $0.60$--$0.64$). The revised late-fusion MLP improves on it by $0.11$ F1 and $0.09$ AUC, but still trails the linear text model. The fold-to-fold standard deviations are large ($0.08$--$0.13$ in F1) because each test fold contains only about 10 positive resumes.
+
+\begin{table}[t]
+\centering
+\caption{Repeated stratified 5-fold CV on the 166 unique resumes (mean $\pm$ std over 15 folds). Best value in each column in bold.}
+\label{tab:cv}
+\setlength{\tabcolsep}{2.6pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Model & Acc. & Prec. & Rec. & F1 & AUC \\
+\midrule
+LR (tabular)        & \pmstd{0.56}{0.16} & \pmstd{0.42}{0.12} & \pmstd{0.57}{0.28} & \pmstd{0.43}{0.09} & \pmstd{0.64}{0.10} \\
+XGBoost (tabular)   & \pmstd{0.51}{0.15} & \pmstd{0.35}{0.11} & \pmstd{0.66}{0.27} & \pmstd{0.44}{0.12} & \pmstd{0.60}{0.13} \\
+LR (TF-IDF)         & \pmstd{\textbf{0.75}}{0.08} & \pmstd{\textbf{0.61}}{0.15} & \pmstd{\textbf{0.71}}{0.13} & \pmstd{\textbf{0.64}}{0.08} & \pmstd{\textbf{0.80}}{0.06} \\
+Attention (orig.)   & \pmstd{0.54}{0.12} & \pmstd{0.40}{0.18} & \pmstd{0.61}{0.30} & \pmstd{0.42}{0.11} & \pmstd{0.63}{0.12} \\
+Late-fusion MLP     & \pmstd{0.70}{0.08} & \pmstd{0.55}{0.17} & \pmstd{0.58}{0.20} & \pmstd{0.53}{0.13} & \pmstd{0.73}{0.10} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/model_comparison.pdf}
+\caption{F1 and ROC-AUC per model (dots: mean over 15 CV folds; bars: $\pm1$ standard deviation).}
+\label{fig:cmp}
+\end{figure}
+
+Fig.~\ref{fig:cm} shows the pooled confusion matrices from the first CV repeat, in which every resume is tested exactly once. Both models find 36 of the 50 positives, but the attention model does so by predicting ``shortlisted'' for 70 of the 116 negatives, while the TF-IDF model produces 34 false positives.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/confusion_matrices.pdf}
+\caption{Confusion matrices pooled over the five test folds of the first CV repeat (each of the 166 resumes appears once).}
+\label{fig:cm}
+\end{figure}
+
+\subsection{Effect of the Leaky Protocol}
+\label{sec:leak}
+Re-running the initial protocol reproduces the originally reported performance: the attention model reaches F1 $0.61\pm0.02$ (the original notebook reported $0.61$) and accuracy $0.71\pm0.05$. Under this protocol, $99.9\%$ of test rows have an identical copy in the training set. Its effect is clearest for the TF-IDF logistic regression, which reaches an almost perfect F1 of $0.999$ because it only has to recognise resumes it has already seen (Table~\ref{tab:leak}, Fig.~\ref{fig:leak}). De-duplicating and cross-validating lowers F1 by $0.19$ for the attention model and by $0.36$ for the logistic regression.
+
+\begin{table}[t]
+\centering
+\caption{Original (leaky) protocol versus leakage-free CV.}
+\label{tab:leak}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Model & Protocol & Acc. & F1 & AUC \\
+\midrule
+\multirow{2}{*}{Attention (orig.)} & Leaky (5 seeds) & 0.71 & 0.61 & 0.74 \\
+                                   & Leakage-free CV & 0.54 & 0.42 & 0.63 \\
+\midrule
+\multirow{2}{*}{LR (TF-IDF)}       & Leaky (5 seeds) & 1.00 & 1.00 & 1.00 \\
+                                   & Leakage-free CV & 0.75 & 0.64 & 0.80 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/leaky_vs_clean.pdf}
+\caption{F1 under the original protocol (oversampling before the split, threshold tuned on the test set) versus de-duplicated cross-validation.}
+\label{fig:leak}
+\end{figure}
+
+\subsection{Why the Attention Model Fails}
+In the custom attention layer the key/value sequence has length one (the single tabular vector $\mathbf{v}$). The layer therefore skips the softmax and normalises each score by itself, $s_j/s_j = 1$, so its output at every position is exactly $\mathbf{v}$. The layer simply copies the tabular embedding. Moreover, since $\mathbf{h}_j$ is linear in $x_j$, average pooling gives
+\begin{equation}
+\frac{1}{L}\sum_{j=1}^{L}\mathbf{h}_j = \bar{x}\,\mathbf{w} + \mathbf{b},\qquad \bar{x}=\frac{1}{L}\sum_{j=1}^{L}x_j ,
+\end{equation}
+so the text branch passes on a single scalar, the mean of the PCA components, and discards the rest of the text representation. The model is also permutation-invariant in its inputs, as in Deep Sets~\cite{zaheer2017deepsets}, which makes little sense for PCA components with fixed meanings. We verified both facts empirically: the attention output varies across positions by at most $3\times10^{-5}$ (float32 noise), and randomly shuffling the PCA components of every test resume changes the predicted probabilities by at most $6\times10^{-8}$. In effect, the original model is a tabular classifier with one extra text feature, which explains why it matches the tabular baselines.
+
+\section{Discussion and Learnings}
+\label{sec:discussion}
+\textbf{Evaluation dominated the original conclusion.} The initial accuracy of 74.7\% looked like evidence that the multimodal model works. Most of that apparent performance came from duplicates shared between training and test data and from a threshold chosen on the test set. With 82.7\% of the dataset's rows duplicated, de-duplicating before any split is mandatory.
+
+\textbf{Simple models win on small data.} With about 105 training resumes per fold, a regularised linear model on TF-IDF outperforms both neural networks. The labels are also defined through TF-IDF cosine similarity, which is a linear function of the normalised TF-IDF vector. This favours linear TF-IDF models and makes the task partly circular: the models are learning to reproduce the labelling rule. The logistic regression still falls short of perfect because its vocabulary and IDF weights are estimated from only about 105 resumes and it never sees the JD.
+
+\textbf{The hand-crafted features are weak.} Tabular-only models reach an AUC of only about 0.6. The experience parser matches any number followed by ``year'', so calendar years leak in (the maximum extracted ``experience'' is 2003); no resume mentions a PhD; and the skill list covers mostly technical roles.
+
+\textbf{Sanity-check custom layers.} The degenerate attention layer trained without errors and produced plausible-looking metrics. A simple permutation test exposed it immediately. Comparing against simple baselines is what showed that something was wrong.
+
+\textbf{Limitations and ethics.} The labels are synthetic and reflect lexical overlap with a single JD, not recruiter judgement, so none of these numbers measure real hiring quality. With 166 resumes the confidence intervals are wide. Automated screening can also encode bias against groups that describe their experience differently~\cite{raghavan2020hiring}; any real deployment would require human oversight and fairness audits.
+
+\section{Conclusion and Future Work}
+We built a resume-shortlisting pipeline combining text and tabular features and re-evaluated it under a leakage-free protocol. The originally reported performance was an artefact of duplicate leakage. On the 166 unique resumes, TF-IDF logistic regression is the strongest model (F1 0.64, AUC 0.80), and a revised late-fusion network improves substantially on the original attention model. Future work:
+\begin{itemize}
+\item \textbf{Real labels}: recruiter decisions, or several JDs per resume, to break the circularity between labels and features.
+\item \textbf{Better text representations}: sentence embeddings such as Sentence-BERT~\cite{reimers2019sbert} (already prototyped but not used in the project).
+\item \textbf{A stronger parser}: named-entity recognition for dates, degrees and skills instead of regular expressions, with sanity bounds on experience.
+\item \textbf{Proper cross-attention}: attention between resume tokens and JD requirements, so that the fusion layer has more than one key.
+\item \textbf{Ranking formulation and fairness}: rank candidates per JD instead of applying a global threshold, and audit outcomes across groups.
+\end{itemize}
+
+\section*{Data and Code Availability}
+The dataset is publicly available on Kaggle~\cite{kaggle_resume}. All code (the final notebook \texttt{ResumeParsing\_final.ipynb} and the original notebooks), the generated figures, and every per-fold result (\texttt{results/cv\_folds.csv}, \texttt{results/leaky\_protocol.csv}) are available at \codeurl. With fixed seeds, re-running the notebook reproduced every reported number exactly.
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

@@ -1,0 +1,27 @@
+% Pipeline diagram, shared by the report and the slides.
+% Requires: \usetikzlibrary{positioning,arrows.meta}
+\begin{tikzpicture}[
+  font=\scriptsize,
+  box/.style={draw=black!55, rounded corners=2pt, align=center, fill=#1,
+              minimum height=8mm, text width=20mm, inner sep=2pt},
+  box/.default={white},
+  arr/.style={-{Stealth[length=1.6mm]}, draw=black!60, semithick},
+  node distance=2.5mm and 5mm]
+  \node[box={blue!8}] (csv) {Resume CSV\\962 rows, 25 roles};
+  \node[box, right=of csv] (dedup) {Drop exact\\duplicates\\(166 resumes)};
+  \node[box, right=of dedup] (clean) {Clean text:\\regex, spaCy\\lemmas};
+  \node[box={orange!10}, right=of clean] (tab) {Tabular features:\\experience, degree,\\skill count};
+  \node[box={black!5}, above=of tab] (lab) {Label: top 30\%\\by similarity to\\job description};
+  \node[box={orange!10}, below=of tab] (txt) {TF-IDF vector\\$\rightarrow$ PCA (95\%)};
+  \node[box={green!8}, right=of tab] (model) {Classifier\\LR / XGBoost /\\attention / MLP};
+  \node[box={blue!8}, right=of model] (eval) {Repeated\\stratified 5-fold\\CV metrics};
+  \draw[arr] (csv) -- (dedup);
+  \draw[arr] (dedup) -- (clean);
+  \draw[arr] (clean) -- (tab);
+  \draw[arr] (clean.east) ++(0,1mm) -- ++(1.5mm,0) |- (lab.west);
+  \draw[arr] (clean.east) ++(0,-1mm) -- ++(1.5mm,0) |- (txt.west);
+  \draw[arr] (tab) -- (model);
+  \draw[arr] (txt.east) -- ++(1.5mm,0) |- ([yshift=-1.5mm]model.west);
+  \draw[arr] (lab.east) -- ++(1.5mm,0) |- ([yshift=1.5mm]model.west);
+  \draw[arr] (model) -- (eval);
+\end{tikzpicture}

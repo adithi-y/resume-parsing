@@ -1,0 +1,17 @@
+# Old virtualenv and the dataset (download it from Kaggle, see README)
+resume-env/*
+!resume-env/ResumeParsing.ipynb
+*.csv
+!results/*.csv
+
+# Overleaf upload bundles (the sources are in report/ and slides/)
+*_overleaf.zip
+
+# Third-party reference paper
+HealthCom2024.pdf
+
+# Python / Jupyter
+__pycache__/
+.ipynb_checkpoints/
+*.h5
+best_model*
