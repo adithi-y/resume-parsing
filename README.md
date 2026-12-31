@@ -30,7 +30,7 @@ Under the original (leaky) protocol, the same attention model scores F1 0.61 and
 
 ## Reproducing the results
 
-1. Download `UpdatedResumeDataSet.csv` from the Kaggle [Resume Dataset](https://www.kaggle.com/datasets/gauravduttakiit/resume-dataset) and save it as `resume-env/UpdatedResumeDataSet.csv`, the path the notebook reads.
+1. Download `UpdatedResumeDataSet.csv` from the Kaggle [Updated Resume Dataset](https://www.kaggle.com/datasets/jillanisofttech/updated-resume-dataset) and save it as `resume-env/UpdatedResumeDataSet.csv`, the path the notebook reads.
 2. Create a Python 3.11 environment and install the dependencies:
    ```bash
    pip install -r requirements.txt

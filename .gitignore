@@ -15,3 +15,6 @@ __pycache__/
 .ipynb_checkpoints/
 *.h5
 best_model*
+
+# Downloaded papers stay local (copyright); literature/README.md links to each one
+literature/*.pdf
