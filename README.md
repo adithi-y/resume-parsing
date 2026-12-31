@@ -1,4 +1,4 @@
-# Multimodal Resume Shortlisting: A Leakage-Free Evaluation
+# Multimodal Resume Shortlisting
 
 This project predicts whether a resume should be **shortlisted** for a job description (JD). It uses two views of each resume: its text (TF-IDF reduced with PCA) and three features parsed from it (years of experience, degree level, weighted skill count). The labels are synthetic: the 30% of resumes most similar to the JD (TF-IDF cosine similarity) count as shortlisted.
 
